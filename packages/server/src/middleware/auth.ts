@@ -101,7 +101,9 @@ export const authMiddleware = createMiddleware<{ Variables: { auth: AuthContext 
  */
 export function canWriteProject(auth: AuthContext, projectId: string): boolean {
   if (!isAuthRequired()) return true;
-  if (auth.keyType === 'env' || auth.keyType === 'server' || auth.keyType === 'forward_auth') return true;
+  if (auth.keyType === 'env' || auth.keyType === 'server') return true;
+  // Browser (forward_auth) users need admin rights; non-admins get no write
+  if (auth.keyType === 'forward_auth') return isAdminUser(auth);
   if (auth.keyType === 'project' && auth.projectIds) {
     return auth.projectIds.includes(projectId);
   }
@@ -113,8 +115,11 @@ export function canWriteProject(auth: AuthContext, projectId: string): boolean {
  * Public projects can be read by anyone, private requires key access
  */
 export function canReadProject(auth: AuthContext, projectId: string): boolean {
-  // Server/env/forward_auth can read anything
-  if (auth.keyType === 'env' || auth.keyType === 'server' || auth.keyType === 'forward_auth') return true;
+  // Server/env can read anything
+  if (auth.keyType === 'env' || auth.keyType === 'server') return true;
+
+  // Browser (forward_auth) users need admin rights; non-admins get no read, even for public projects
+  if (auth.keyType === 'forward_auth') return isAdminUser(auth);
 
   // Project keys can read their projects
   if (auth.keyType === 'project' && auth.projectIds) {
@@ -134,8 +139,11 @@ export function canReadProject(auth: AuthContext, projectId: string): boolean {
 export function filterProjects(auth: AuthContext): ReturnType<typeof getProjects> {
   const projects = getProjects();
 
-  // Server/env/forward_auth keys see everything
-  if (auth.keyType === 'env' || auth.keyType === 'server' || auth.keyType === 'forward_auth') return projects;
+  // Server/env keys see everything
+  if (auth.keyType === 'env' || auth.keyType === 'server') return projects;
+
+  // Browser (forward_auth): admins see everything, non-admins see nothing
+  if (auth.keyType === 'forward_auth') return isAdminUser(auth) ? projects : [];
 
   // Project keys see their projects + public projects
   if (auth.keyType === 'project' && auth.projectIds) {
