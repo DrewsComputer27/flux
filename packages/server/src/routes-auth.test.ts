@@ -231,3 +231,63 @@ describe('comment identity + PATCH allow-list', () => {
     expect(doneTask.workers).toEqual([]);
   });
 });
+
+describe('forward_auth project access requires admin', () => {
+  let projectId: string;
+  const admin = { 'X-Authentik-Username': 'drew' };
+  const guest = { 'X-Authentik-Username': 'someoneelse' };
+
+  beforeAll(async () => {
+    const res = await app.request(
+      '/api/projects',
+      json('POST', { name: 'Admin Gate Project', visibility: 'public' }, { Authorization: `Bearer ${ENV_KEY}` }),
+      untrusted
+    );
+    projectId = (await res.json()).id;
+  });
+
+  it('non-admin forward_auth gets an empty project list', async () => {
+    const res = await app.request('/api/projects', { headers: guest }, trusted);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
+  });
+
+  it('non-admin forward_auth cannot read a project, even a public one', async () => {
+    const res = await app.request(`/api/projects/${projectId}`, { headers: guest }, trusted);
+    expect(res.status).toBe(404);
+  });
+
+  it('non-admin forward_auth cannot create tasks', async () => {
+    const res = await app.request(
+      `/api/projects/${projectId}/tasks`,
+      json('POST', { title: 'injected' }, guest),
+      trusted
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it('admin forward_auth lists, reads and writes as before', async () => {
+    const list = await app.request('/api/projects', { headers: admin }, trusted);
+    expect((await list.json()).some((p: { id: string }) => p.id === projectId)).toBe(true);
+    const read = await app.request(`/api/projects/${projectId}`, { headers: admin }, trusted);
+    expect(read.status).toBe(200);
+    const write = await app.request(
+      `/api/projects/${projectId}/tasks`,
+      json('POST', { title: 'ok' }, admin),
+      trusted
+    );
+    expect(write.status).toBe(201);
+  });
+
+  it('env API key still reads and writes', async () => {
+    const auth = { Authorization: `Bearer ${ENV_KEY}` };
+    const read = await app.request(`/api/projects/${projectId}`, { headers: auth }, untrusted);
+    expect(read.status).toBe(200);
+    const write = await app.request(
+      `/api/projects/${projectId}/tasks`,
+      json('POST', { title: 'key' }, auth),
+      untrusted
+    );
+    expect(write.status).toBe(201);
+  });
+});
